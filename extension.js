@@ -15,6 +15,7 @@ const theme = require("./lib/theme");
 const modal = require("./lib/modal");
 const git = require("./lib/git");
 const activity = require("./lib/activity");
+const pr = require("./lib/pr");
 
 // Workspace state key: when something last changed in the window.
 const ACTIVE_AT_KEY = "activeAt";
@@ -22,6 +23,10 @@ const ACTIVE_AT_KEY = "activeAt";
 const ACTIVITY_WRITE_MS = 5000;
 // No activity for this long after the window opens. See ctx.quietUntil.
 const STARTUP_QUIET_MS = 10000;
+// Look for a new or closed pull request this often. Also when the window
+// gets the focus, if the last look is older than PR_FOCUS_GAP_MS.
+const PR_CHECK_MS = 3 * 60 * 1000;
+const PR_FOCUS_GAP_MS = 30 * 1000;
 // The Claude extension's command to show a session. With the id of a
 // session that has a tab, it brings that tab to the front. The
 // vscode://anthropic.claude-code/open?session=<id> link runs it too.
@@ -144,6 +149,7 @@ function updateChanges() {
     ctx.gitSignatures.set(key, sig);
   }
   ctx.changedPaths = git.changedPaths(repos);
+  updatePrTarget();
   if (changed) noteActivity();
   const count = git.countChanges(repos);
   if (count === ctx.changes) return;
@@ -190,6 +196,93 @@ async function watchGit(context) {
     updateChanges();
   } catch (err) {
     log(`Could not watch git: ${err.message}`);
+  }
+}
+
+// The repository of the window's first folder and its branch: the branch
+// the bar shows. Null with no branch, for example on a detached HEAD.
+function prTarget() {
+  const folder = (vscode.workspace.workspaceFolders || []).find((f) => f.uri.scheme === "file");
+  const repo = folder && ctx.git && ctx.git.getRepository(folder.uri);
+  const branch = repo && repo.state.HEAD && repo.state.HEAD.name;
+  if (!branch) return null;
+  const root = repo.rootUri.fsPath;
+  return { root, key: `${root}\n${branch}` };
+}
+
+function setPr(found) {
+  if (!ctx || JSON.stringify(found) === JSON.stringify(ctx.pr)) return;
+  ctx.pr = found;
+  writeOwnWindow();
+}
+
+// Look for the open pull request of the window's branch. A failed look
+// keeps the last one, because the network can be down for a moment.
+function checkPr() {
+  if (!ctx || !ctx.gh || !ctx.prOn || !ctx.prTarget) return;
+  // One look at a time. A look asked for meanwhile runs after it.
+  if (ctx.prChecking) {
+    ctx.prCheckAgain = true;
+    return;
+  }
+  const { root, key } = ctx.prTarget;
+  ctx.prChecking = true;
+  ctx.prCheckedAt = Date.now();
+  pr.findOpenPr(ctx.gh, root)
+    .then(
+      (found) => {
+        if (!ctx) return;
+        ctx.prError = null;
+        // The branch or the setting can change while gh runs.
+        if (ctx.prOn && ctx.prTarget && ctx.prTarget.key === key) setPr(found);
+      },
+      (err) => {
+        if (!ctx || err.message === ctx.prError) return;
+        ctx.prError = err.message;
+        log(`Could not look for a pull request: ${err.message}`);
+      },
+    )
+    .finally(() => {
+      if (!ctx) return;
+      ctx.prChecking = false;
+      if (ctx.prCheckAgain) {
+        ctx.prCheckAgain = false;
+        checkPr();
+      }
+    });
+}
+
+// The first folder is in another repository or on another branch, so the
+// pull request is not for it.
+function updatePrTarget() {
+  if (!ctx) return;
+  const target = prTarget();
+  if ((target && target.key) === (ctx.prTarget && ctx.prTarget.key)) return;
+  ctx.prTarget = target;
+  setPr(null);
+  checkPr();
+}
+
+// The bar's "Show pull request" setting changed. Off: no more gh calls.
+function barSettingsChanged() {
+  if (!ctx) return;
+  const on = pr.isEnabled(store.readJson(ctx.paths.barSettings));
+  if (on === ctx.prOn) return;
+  ctx.prOn = on;
+  if (on) checkPr();
+  else setPr(null);
+}
+
+function watchBarSettings(context) {
+  try {
+    const name = path.basename(ctx.paths.barSettings);
+    const watcher = fs.watch(ctx.paths.base, (event, file) => {
+      if (!file || String(file) === name) barSettingsChanged();
+    });
+    watcher.on("error", (err) => log(`Bar settings watch failed: ${err.message}`));
+    context.subscriptions.push({ dispose: () => watcher.close() });
+  } catch (err) {
+    log(`Could not watch the bar settings: ${err.message}`);
   }
 }
 
@@ -340,6 +433,9 @@ function ownRecord() {
     // Uncommitted changes, like the number on VSCode's Source Control icon.
     // Null while git is not ready.
     changes: ctx.changes,
+    // The open pull request of the first folder's branch: { number, url }.
+    // Null when there is none, or it is not known.
+    pr: ctx.pr,
     // For the bar's auto sleep. Null until known.
     unsaved: ctx.unsaved,
     busy: ctx.busy,
@@ -362,6 +458,8 @@ function ownRecord() {
 function updateFocus(windowState) {
   if (!ctx || windowState.focused === Boolean(ctx.focusedAt)) return;
   ctx.focusedAt = windowState.focused ? new Date().toISOString() : null;
+  // A pull request made or merged in the browser shows when you come back.
+  if (windowState.focused && Date.now() - ctx.prCheckedAt > PR_FOCUS_GAP_MS) checkPr();
   writeOwnWindow();
 }
 
@@ -448,6 +546,16 @@ function activate(context) {
     git: null,
     repos: new Map(),
     changes: null,
+    // The GitHub CLI, and the open pull request of the first folder's
+    // branch. See checkPr. prOn is the bar's "Show pull request" setting.
+    gh: pr.findGh(),
+    prOn: true,
+    pr: null,
+    prTarget: null,
+    prChecking: false,
+    prCheckAgain: false,
+    prCheckedAt: 0,
+    prError: null,
     // Unsaved files, and something that runs in a terminal or a task. The
     // running terminal commands, and their terminals.
     unsaved: null,
@@ -486,6 +594,7 @@ function activate(context) {
     ctx.output,
     // New folders can bring workspace color settings.
     vscode.workspace.onDidChangeWorkspaceFolders(refreshColors),
+    vscode.workspace.onDidChangeWorkspaceFolders(updatePrTarget),
     vscode.window.onDidChangeActiveColorTheme(refreshColors),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (COLOR_SETTINGS.some((name) => e.affectsConfiguration(name)))
@@ -521,9 +630,15 @@ function activate(context) {
   );
   refreshColors();
   updateSleepInfo();
+  if (ctx.gh) {
+    barSettingsChanged();
+    watchBarSettings(context);
+    const prTimer = setInterval(checkPr, PR_CHECK_MS);
+    context.subscriptions.push({ dispose: () => clearInterval(prTimer) });
+  }
   watchGit(context);
   watchRequests(context);
-  log(`Active. Window id ${ctx.id}. Status dir ${ctx.paths.base}`);
+  log(`Active. Window id ${ctx.id}. Status dir ${ctx.paths.base}. GitHub CLI ${ctx.gh || "not found"}`);
 }
 
 function deactivate() {

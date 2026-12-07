@@ -18,14 +18,16 @@ let borderColor = Color(nsColor: hexColor(0x464646))
 let claudeOrange = Color(nsColor: hexColor(0xD97757))
 // VSCode's badge blue, as on the Source Control icon.
 let badgeBlue = Color(nsColor: hexColor(0x0078D4))
-// Space between the rows and the sides of the bar.
+// Space between the rows and the bar's left side. On the right, the rows go
+// to the VSCode window.
 let rowInset: CGFloat = 6
 // Space between two rows.
 let rowSpacing: CGFloat = 2
 // Space left of a row's status dot. It has room for the color line.
 let rowLeading: CGFloat = 9
 // Radius of the inner corners where the selected row joins the VSCode
-// window. Not more than rowInset, so they stay clear of the other rows.
+// window. Less than the space around a row's text, so they stay clear of
+// the text of the other rows.
 let tabJoinRadius: CGFloat = 6
 
 // The bar's shape: rounded on the left, square where it meets VSCode.
@@ -244,6 +246,25 @@ struct ChangesBadge: View {
     }
 }
 
+// "#12" in blue. A click opens the pull request in the browser.
+struct PullRequestLink: View {
+    let pr: PullRequest
+    @State private var hovering = false
+
+    var body: some View {
+        Button { NSWorkspace.shared.open(pr.url) } label: {
+            Text(verbatim: "#\(pr.number)")
+                .font(.system(size: 10).monospacedDigit())
+                .foregroundStyle(Color.blue)
+                .underline(hovering)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .help(pr.url.absoluteString)
+    }
+}
+
 struct ColorGrid: View {
     @Binding var selected: String?
     let close: () -> Void
@@ -282,6 +303,7 @@ struct RowLines: View {
     let showBranch: Bool
     let showChanges: Bool
     let showStatus: Bool
+    let showPullRequest: Bool
     let editing: Bool
     let pickColor: () -> Void
     // The mouse is on the color button.
@@ -302,6 +324,10 @@ struct RowLines: View {
                 if editing && !paletteUnderHandle {
                     Spacer(minLength: 0)
                     paletteButton.padding(.vertical, -1)
+                } else if !editing, showPullRequest, let pr = row.window.pr {
+                    // While the settings are open, a click on a row sets its color.
+                    Spacer(minLength: 0)
+                    PullRequestLink(pr: pr)
                 }
             }
             // All rows show the same lines, so all rows have the same height.
@@ -373,6 +399,7 @@ struct RowView: View {
     let showBranch: Bool
     let showChanges: Bool
     let showStatus: Bool
+    let showPullRequest: Bool
     @Binding var colorName: String?
     let onPick: () -> Void
     @State private var picking = false
@@ -396,20 +423,22 @@ struct RowView: View {
             .frame(width: 12, height: 15)
 
             RowLines(row: row, showBranch: showBranch, showChanges: showChanges, showStatus: showStatus,
-                     editing: editing, pickColor: { picking = true }, paletteHovering: $paletteHovering)
-            Spacer(minLength: 0)
+                     showPullRequest: showPullRequest, editing: editing, pickColor: { picking = true }, paletteHovering: $paletteHovering)
+                // All the width, so the end of the name line is at the row's right edge.
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 5)
         // Room for the color line on all rows, so the text of all rows lines up.
         .padding(.leading, rowLeading)
-        .padding(.trailing, 6)
+        // The same space on the right, so the pull request link is as far
+        // from the edge as the status dot.
+        .padding(.trailing, rowLeading)
         // A sleeping window's row is dim. Its color line is dim too: see background.
         .opacity(row.asleep ? 0.5 : 1)
         // Dark text on a light tab.
         .environment(\.colorScheme, tab.map(isLight) == true ? .light : .dark)
         .background { background }
-        // Out to the bar's edge, so a click there goes to the row.
-        .contentShape(RowHitShape())
+        .contentShape(Rectangle())
         // The drag hand while the settings are open, but not on the color
         // button. The row's cursor wins over the button's own cursor.
         .cursor(editing && !paletteHovering ? .openHand : .pointingHand)
@@ -449,14 +478,6 @@ struct RowView: View {
                     .opacity(row.asleep ? 0.5 : 1)
             }
         }
-        .padding(.trailing, tab == nil ? 0 : -rowInset)
-    }
-}
-
-// A row's rect, out to the bar's edge on the right.
-struct RowHitShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width + rowInset, height: rect.height))
     }
 }
 
@@ -526,6 +547,7 @@ struct SettingsDrawer: View {
                 Toggle("Show branch", isOn: $settings.showBranch)
                 Toggle("Show changed files", isOn: $settings.showChanges)
                 Toggle("Show status", isOn: $settings.showStatus)
+                Toggle("Show pull request", isOn: $settings.showPullRequest)
             }
             .toggleStyle(.checkbox)
             .font(.system(size: 11))
@@ -758,10 +780,11 @@ struct BarView: View {
                     // its left, between the bar's edge and the button.
                     AddWindowButton(action: actions.newWindow)
                         .padding(.top, rowInset - rowSpacing)
+                        .padding(.trailing, rowInset)
                 }
                 // Room for the selected row's inner corners at the ends.
                 .padding(.vertical, tabJoinRadius)
-                .padding(.horizontal, rowInset)
+                .padding(.leading, rowInset)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { listFrame = $0 }
@@ -818,6 +841,7 @@ struct BarView: View {
             showBranch: settings.showBranch,
             showChanges: settings.showChanges,
             showStatus: settings.showStatus,
+            showPullRequest: settings.showPullRequest,
             colorName: Binding(
                 get: { settings.colors[row.key] },
                 set: { settings.colors[row.key] = $0 }

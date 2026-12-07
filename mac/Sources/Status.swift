@@ -20,6 +20,12 @@ enum ClaudeState: Int, Comparable {
     static func < (a: ClaudeState, b: ClaudeState) -> Bool { a.rawValue < b.rawValue }
 }
 
+// The open pull request of a window's branch.
+struct PullRequest {
+    let number: Int
+    let url: URL
+}
+
 struct VSWindow {
     let id: String
     let pid: Int32
@@ -31,6 +37,8 @@ struct VSWindow {
     let titleBarInactiveColor: Int?    // 0xRRGGBB, not focused
     // Uncommitted changes, like the number on VSCode's Source Control icon.
     let changes: Int
+    // The open pull request of the first folder's branch.
+    let pr: PullRequest?
     // Unsaved files, and something that runs in a terminal or a task. Nil
     // when not known. Auto sleep needs both to be false.
     let unsaved: Bool?
@@ -81,7 +89,7 @@ struct SleepingWindow: Codable, Equatable {
     var window: VSWindow {
         VSWindow(id: "asleep:" + key, pid: 0, name: name, folders: rawFolders.map(realPath), rawFolders: rawFolders,
                  workspaceFile: workspaceFile, titleBarColor: nil, titleBarInactiveColor: nil, changes: changes ?? 0,
-                 unsaved: nil, busy: nil, activeAt: nil, running: nil, empty: false,
+                 pr: nil, unsaved: nil, busy: nil, activeAt: nil, running: nil, empty: false,
                  startedAt: nil, focusedAt: nil)
     }
 
@@ -192,6 +200,17 @@ func requestTab(_ sessionId: String, in window: VSWindow) {
     try? data.write(to: URL(fileURLWithPath: file), options: .atomic)
 }
 
+// The settings that the extension in each window needs. Same file name as
+// barSettings in lib/store.js.
+func writeBarSettings(pullRequests: Bool) {
+    let dir = statusDir()
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
+                                             attributes: [.posixPermissions: 0o700])
+    guard let data = try? JSONSerialization.data(withJSONObject: ["pullRequests": pullRequests]) else { return }
+    let file = (dir as NSString).appendingPathComponent("bar-settings.json")
+    try? data.write(to: URL(fileURLWithPath: file), options: .atomic)
+}
+
 func isAlive(_ pid: Int32) -> Bool {
     guard pid > 0 else { return false }
     return kill(pid, 0) == 0 || errno == EPERM
@@ -294,6 +313,15 @@ func parseHex(_ s: String?) -> Int? {
     return Int(s.dropFirst(), radix: 16)
 }
 
+// { "number": 12, "url": "https://…" } as a PullRequest. Nil for anything
+// else, and for a link that is not a web page.
+func parsePullRequest(_ value: Any?) -> PullRequest? {
+    guard let o = value as? [String: Any], let n = (o["number"] as? NSNumber)?.intValue, n > 0,
+          let s = o["url"] as? String, let url = URL(string: s),
+          ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+    return PullRequest(number: n, url: url)
+}
+
 // One row per live VSCode window, sorted by name.
 // idleAfter: the idle time (a setting). See withWindowActivity and isOldDone.
 func loadRows(now: Date = Date(), idleAfter: TimeInterval) -> [Row] {
@@ -312,6 +340,7 @@ func loadRows(now: Date = Date(), idleAfter: TimeInterval) -> [Row] {
             titleBarColor: parseHex(o["titleBarColor"] as? String),
             titleBarInactiveColor: parseHex(o["titleBarInactiveColor"] as? String),
             changes: max(0, (o["changes"] as? NSNumber)?.intValue ?? 0),
+            pr: parsePullRequest(o["pr"]),
             unsaved: o["unsaved"] as? Bool,
             busy: o["busy"] as? Bool,
             activeAt: (o["activeAt"] as? String).flatMap(parseDate),

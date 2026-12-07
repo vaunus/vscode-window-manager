@@ -29,6 +29,7 @@ test('paths uses VSCODE_WINDOW_MANAGER_DIR when set', (t) => {
     sessions: '/x/status/sessions',
     windows: '/x/status/windows',
     requests: '/x/status/requests',
+    barSettings: '/x/status/bar-settings.json',
   });
   delete process.env.VSCODE_WINDOW_MANAGER_DIR;
   assert.equal(store.paths().base, path.join(os.homedir(), '.claude', 'window-status'));

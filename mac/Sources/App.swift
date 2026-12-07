@@ -176,6 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
         }
+        settings.$showPullRequest.removeDuplicates().sink { writeBarSettings(pullRequests: $0) }
+            .store(in: &cancellables)
 
         // Above the bar and the corner strip. Clicks pass through.
         tipPanel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)

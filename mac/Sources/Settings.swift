@@ -73,6 +73,9 @@ final class Settings: ObservableObject {
     @Published var showBranch: Bool { didSet { UserDefaults.standard.set(showBranch, forKey: "showBranch") } }
     @Published var showChanges: Bool { didSet { UserDefaults.standard.set(showChanges, forKey: "showChanges") } }
     @Published var showStatus: Bool { didSet { UserDefaults.standard.set(showStatus, forKey: "showStatus") } }
+    // The link to the open pull request, at the end of the name line. Off
+    // also stops the VSCode windows looking for pull requests.
+    @Published var showPullRequest: Bool { didSet { UserDefaults.standard.set(showPullRequest, forKey: "showPullRequest") } }
     // The lines in each row or tab.
     var lines: Int { 1 + (showBranch ? 1 : 0) + (showStatus ? 1 : 0) }
     // UUID of the screen for the bar. nil: the main screen.
@@ -117,6 +120,7 @@ final class Settings: ObservableObject {
         showBranch = d.object(forKey: "showBranch") as? Bool ?? true
         showChanges = d.object(forKey: "showChanges") as? Bool ?? true
         showStatus = d.object(forKey: "showStatus") as? Bool ?? true
+        showPullRequest = d.object(forKey: "showPullRequest") as? Bool ?? true
         screen = d.string(forKey: "screen")
         group = (d.array(forKey: "group") as? [Double]).flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
         order = d.stringArray(forKey: "order") ?? []

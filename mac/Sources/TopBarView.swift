@@ -75,6 +75,7 @@ struct TopRowView: View {
     let showBranch: Bool
     let showChanges: Bool
     let showStatus: Bool
+    let showPullRequest: Bool
     @Binding var colorName: String?
     let onPick: () -> Void
     // Shows or hides this tab's tip.
@@ -102,11 +103,14 @@ struct TopRowView: View {
             .frame(width: 12, height: 15)
 
             RowLines(row: row, showBranch: showBranch, showChanges: showChanges, showStatus: showStatus,
-                     editing: editing, pickColor: { picking = true }, paletteHovering: $paletteHovering)
-            Spacer(minLength: 0)
+                     showPullRequest: showPullRequest, editing: editing, pickColor: { picking = true }, paletteHovering: $paletteHovering)
+                // All the width, so the end of the name line is at the tab's right edge.
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, rowLeading)
-        .padding(.trailing, 6)
+        // The same space on the right, so the pull request link is as far
+        // from the edge as the status dot.
+        .padding(.trailing, rowLeading)
         // Room under the color line across the top.
         .padding(.top, 4)
         .frame(maxHeight: .infinity)
@@ -306,6 +310,7 @@ struct TopBarView: View {
             showBranch: settings.showBranch,
             showChanges: settings.showChanges,
             showStatus: settings.showStatus,
+            showPullRequest: settings.showPullRequest,
             colorName: Binding(
                 get: { settings.colors[row.key] },
                 set: { settings.colors[row.key] = $0 }
