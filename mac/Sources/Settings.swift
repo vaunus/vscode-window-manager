@@ -87,7 +87,7 @@ final class Settings: ObservableObject {
     // Row key -> color name.
     @Published var colors: [String: String] { didSet { UserDefaults.standard.set(colors, forKey: "colors") } }
     // Auto sleep: close a window after this many hours not used. 0 is never.
-    static let sleepChoices = [1, 4, 8, 12, 24, 72, 0]
+    static let sleepChoices = [1, 4, 8, 12, 24, 72, 168, 336, 0]
     @Published var sleepAfterHours: Int { didSet { UserDefaults.standard.set(sleepAfterHours, forKey: "sleepAfterHours") } }
     // After a change, a window shows "working" for this many minutes, then
     // "idle". A green "done" tick turns grey after the same time.
