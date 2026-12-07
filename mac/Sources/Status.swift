@@ -63,6 +63,8 @@ struct SleepingWindow: Codable, Equatable {
     let rawFolders: [String]
     let workspaceFile: String?
     let sleptAt: Date
+    // Uncommitted changes when it slept. It does not update while asleep.
+    let changes: Int?
 
     init(_ w: VSWindow, at date: Date) {
         key = w.key
@@ -70,6 +72,7 @@ struct SleepingWindow: Codable, Equatable {
         rawFolders = w.rawFolders
         workspaceFile = w.workspaceFile
         sleptAt = date
+        changes = w.changes
     }
 
     // What "code" opens to wake it.
@@ -77,7 +80,7 @@ struct SleepingWindow: Codable, Equatable {
 
     var window: VSWindow {
         VSWindow(id: "asleep:" + key, pid: 0, name: name, folders: rawFolders.map(realPath), rawFolders: rawFolders,
-                 workspaceFile: workspaceFile, titleBarColor: nil, titleBarInactiveColor: nil, changes: 0,
+                 workspaceFile: workspaceFile, titleBarColor: nil, titleBarInactiveColor: nil, changes: changes ?? 0,
                  unsaved: nil, busy: nil, activeAt: nil, running: nil, empty: false,
                  startedAt: nil, focusedAt: nil)
     }

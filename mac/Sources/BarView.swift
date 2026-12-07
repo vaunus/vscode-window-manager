@@ -219,8 +219,10 @@ struct StatusDot: View {
 
 // The number of uncommitted changes: white on a blue circle, like the
 // number on VSCode's Source Control icon. A pill for two digits or more.
+// Grey for a sleeping window: the count is from when it slept.
 struct ChangesBadge: View {
     let count: Int
+    var asleep = false
 
     var body: some View {
         Text(label)
@@ -228,7 +230,7 @@ struct ChangesBadge: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 4)
             .frame(minWidth: 8, minHeight: 8)
-            .background(Capsule().fill(badgeBlue))
+            .background(Capsule().fill(asleep ? Color.gray : badgeBlue))
             .fixedSize()
             // 1 pt above and below the line, so the row keeps its height.
             .padding(.vertical, -1)
@@ -338,7 +340,7 @@ struct RowLines: View {
     @ViewBuilder
     private func changes(leading: CGFloat = 0) -> some View {
         if showChanges && row.window.changes > 0 {
-            ChangesBadge(count: row.window.changes).padding(.leading, leading)
+            ChangesBadge(count: row.window.changes, asleep: row.asleep).padding(.leading, leading)
         }
     }
 
