@@ -105,8 +105,6 @@ struct Session {
     let id: String
     let path: String           // real path of projectDir, else cwd
     let state: ClaudeState
-    let reason: String?
-    let detail: String?
     let updatedAt: Date?
     // A tab of the Claude extension, not a terminal. Same as TAB_ENTRYPOINT in lib/state.js.
     let inTab: Bool
@@ -257,7 +255,7 @@ func sortRank(_ s: Session, now: Date) -> Double {
 func sessionText(_ s: Session?, now: Date) -> String {
     guard let s else { return "" }
     switch s.state {
-    case .needsInput: return "needs you · \(s.detail ?? s.reason ?? "input")"
+    case .needsInput: return "needs you"
     case .working:
         if isQuiet(s, now: now), let t = s.updatedAt {
             return "working? · quiet \(formatAge(now.timeIntervalSince(t)))"
@@ -357,8 +355,6 @@ func loadRows(now: Date = Date(), idleAfter: TimeInterval) -> [Row] {
             id: id,
             path: realPath(p),
             state: ClaudeState(o["state"] as? String),
-            reason: o["reason"] as? String,
-            detail: o["detail"] as? String,
             updatedAt: (o["updatedAt"] as? String).flatMap(parseDate),
             inTab: (o["entrypoint"] as? String) == "claude-vscode",
             hostPid: (o["hostPid"] as? NSNumber).map { Int32($0.intValue) }
